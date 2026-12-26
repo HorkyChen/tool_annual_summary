@@ -1,0 +1,18 @@
+{
+  "tool_id": "annual_summary_2026",
+  "name": "2026年度小结",
+  "description": "回顾2026年书库有哪些变化",
+  "revision": "0.1.0",
+  "author": "Horky",
+  "publish_date": "2026-12-26",
+  "core_api_version": "1.2.0",
+  "entry_backend": "tool.AnnualSummary2026",
+  "entry_frontend": "index.html",
+  "page": "annual_summary_2026",
+  "repo_url": "https://github.com/PoxenStudio/skills_annual_summary",
+  "locales": ["zh"],
+  "default_locale": "zh",
+  "api_routes": [
+    { "path": "run", "handler": "tool.RunHandler" }
+  ]
+}
