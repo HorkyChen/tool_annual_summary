@@ -1,6 +1,12 @@
 # 2026年度小结
 
-一个 MyBooks Toolbox 外部工具，由 `mytool init` 生成。
+一个 MyBooks Toolbox 外部工具，用于回顾2026年书库有哪些变化。由 `mytool init` 生成, 在MyBooks工具商店里免费安装。
+
+<div align="center">
+  <img src="./docs/screenshot.png" alt="2026年度小结" width="400">
+</div>
+
+
 
 ## 目录结构
 
