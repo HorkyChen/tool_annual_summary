@@ -17,6 +17,8 @@ CACHE_TTL = 60
 PHYSICAL_BOOK = 1
 AVATAR_POOL_SIZE = 12
 COVER_POOL_SIZE = 12
+VISIT_CANDIDATES = 50
+COVER_FILL_LIMIT = 80
 JUNK_PAT = ("雅书", "yabook", "分享", "索搜", "搜索", "free", "微信", "公众号")
 LEVELS = (
     {"index": 0, "name": "起步阶段", "min": 0, "max": 1000},
@@ -130,6 +132,7 @@ def collect_app_stats(session, year):
         "book_year_seconds": {},
         "top_book_id": None,
         "top_book_visits": 0,
+        "visited_candidates": [],
         "cover_ids": [],
     }
 
@@ -287,15 +290,16 @@ def collect_app_stats(session, year):
         logging.exception("[annual_summary] 用户统计失败")
 
     try:
-        top_item = (
-            session.query(Item)
+        visit_rows = (
+            session.query(Item.book_id, Item.count_visit)
             .filter(Item.count_visit > 0)
             .order_by(Item.count_visit.desc(), Item.book_id.asc())
-            .first()
+            .limit(VISIT_CANDIDATES)
+            .all()
         )
-        if top_item is not None:
-            result["top_book_id"] = int(top_item.book_id)
-            result["top_book_visits"] = int(top_item.count_visit or 0)
+        result["visited_candidates"] = [(int(bid), int(visits or 0)) for bid, visits in visit_rows]
+        if result["visited_candidates"]:
+            result["top_book_id"], result["top_book_visits"] = result["visited_candidates"][0]
         cover_ids = []
         for bid, _ in sorted(result["book_year_seconds"].items(), key=lambda kv: (-kv[1], kv[0])):
             if bid not in cover_ids:
@@ -304,22 +308,19 @@ def collect_app_stats(session, year):
                 break
         if result["top_book_id"] and result["top_book_id"] not in cover_ids:
             cover_ids.append(result["top_book_id"])
-        if len(cover_ids) < COVER_POOL_SIZE:
-            fill = (
-                session.query(Item.book_id)
-                .order_by(Item.count_visit.desc(), Item.book_id.desc())
-                .limit(COVER_POOL_SIZE + len(cover_ids))
-                .all()
-            )
-            for (bid,) in fill:
-                bid = int(bid)
-                if bid not in cover_ids:
-                    cover_ids.append(bid)
-                if len(cover_ids) >= COVER_POOL_SIZE:
-                    break
-        result["cover_ids"] = cover_ids[:COVER_POOL_SIZE]
+        fill = (
+            session.query(Item.book_id)
+            .order_by(Item.count_visit.desc(), Item.book_id.desc())
+            .limit(COVER_FILL_LIMIT)
+            .all()
+        )
+        for (bid,) in fill:
+            bid = int(bid)
+            if bid not in cover_ids:
+                cover_ids.append(bid)
+        result["cover_ids"] = cover_ids
         logging.debug(
-            "[annual_summary] top_book=%s visits=%d cover_pool=%d",
+            "[annual_summary] top_book=%s visits=%d cover_candidates=%d",
             result["top_book_id"], result["top_book_visits"], len(result["cover_ids"]),
         )
     except Exception:
@@ -365,7 +366,7 @@ class AnnualSummary2026(BaseTool):
             "repo_url": "https://github.com/PoxenStudio/skills_annual_summary",
         }
 
-    def calibre_stats(self, top_book_id, cover_ids, items_with_time_ids, book_year_seconds):
+    def calibre_stats(self, visited_candidates, cover_ids, items_with_time_ids, book_year_seconds):
         cal = self.api.calibre
         ids = cal.all_book_ids()
         id_set = set(ids)
@@ -403,7 +404,7 @@ class AnnualSummary2026(BaseTool):
             name, seconds = sorted(category_seconds.items(), key=lambda kv: (-kv[1], kv[0]))[0]
             out["top_category"] = {"name": name, "seconds": int(seconds)}
 
-        valid_cover_ids = [int(bid) for bid in cover_ids if int(bid) in id_set]
+        valid_cover_ids = [int(bid) for bid in cover_ids if int(bid) in id_set][:COVER_POOL_SIZE]
         if valid_cover_ids:
             title_map = _field_map(cal, "title", valid_cover_ids)
             out["cover_pool"] = [
@@ -415,8 +416,14 @@ class AnnualSummary2026(BaseTool):
                 for bid in valid_cover_ids
             ]
 
-        if top_book_id and int(top_book_id) in id_set:
-            bid = int(top_book_id)
+        top_book_id, top_visits = None, 0
+        for cand_id, visits in visited_candidates or ():
+            cand_id = int(cand_id)
+            if cand_id in id_set:
+                top_book_id, top_visits = cand_id, int(visits or 0)
+                break
+        if top_book_id:
+            bid = top_book_id
             title_map = _field_map(cal, "title", [bid])
             author_map = _field_map(cal, "authors", [bid])
             authors = [str(a) for a in (author_map.get(bid) or ()) if str(a).strip()]
@@ -424,6 +431,7 @@ class AnnualSummary2026(BaseTool):
                 "book_id": bid,
                 "title": str(title_map.get(bid) or ("书籍 %d" % bid)),
                 "authors": authors,
+                "visits": top_visits,
                 "cover_url": _cover_url(bid),
             }
 
@@ -437,8 +445,9 @@ class AnnualSummary2026(BaseTool):
                 if hasattr(ts, "year") and ts.year == YEAR and 1 <= ts.month <= 12:
                     out["monthly_extra"][ts.month - 1] += 1
         logging.debug(
-            "[annual_summary] calibre total=%d tags=%d categories=%d cover_pool=%d fallback=%d extra_added=%d",
+            "[annual_summary] calibre total=%d tags=%d categories=%d cover_pool=%d top_book=%s top_visits=%d fallback=%d extra_added=%d",
             out["total"], len(tag_seconds), len(category_seconds), len(out["cover_pool"]),
+            out["top_book"]["book_id"] if out["top_book"] else None, top_visits,
             len(fallback_ids), sum(out["monthly_extra"]),
         )
         return out
@@ -465,10 +474,7 @@ def merge_stats(app, cal):
     peak_day = app["peak_day"]
     peak_day_seconds = int(app["peak_day_seconds"]) if peak_day else 0
 
-    top_book = None
-    if cal["top_book"] is not None:
-        top_book = dict(cal["top_book"])
-        top_book["visits"] = int(app["top_book_visits"])
+    top_book = dict(cal["top_book"]) if cal["top_book"] is not None else None
 
     return {
         "year": YEAR,
@@ -528,7 +534,7 @@ class RunHandler(BaseHandler):
             t1 = time.monotonic()
             cal = await self.run_calibre_read_async(
                 tool.calibre_stats,
-                app["top_book_id"],
+                app["visited_candidates"],
                 app["cover_ids"],
                 app["items_with_time_ids"],
                 app["book_year_seconds"],

@@ -21,6 +21,9 @@
   var nextBtn = $('next-btn');
   var playBtn = $('play-btn');
   var progressBar = $('chapter-progress-bar');
+  var bgmEl = $('bgm');
+  var audioBtn = $('audio-btn');
+  var audioWanted = true;
   var chapterEls = Array.prototype.slice.call(document.querySelectorAll('.chapter'));
   var stickerEls = Array.prototype.slice.call(document.querySelectorAll('.sticker-slot'));
   var dotEls = [];
@@ -298,7 +301,7 @@
         ' 本；大家一起读了 ' + durationShort(reading.year_seconds) + '，下载 ' + fmtInt(sharing.year_downloads) +
         ' 次，分享了 ' + fmtInt(sharing.year_shares) + ' 次；书库里一共 ' + fmtInt(users.total) + ' 位读者。'
     );
-    setText('ending-level', level.name || '—');
+    buildEndingCovers();
     setText('ending-foot', '数据范围：全库所有用户 · 统计截至 ' + (data.generated_at || ''));
 
     chapterEls.forEach(function (ch) {
@@ -419,6 +422,76 @@
       }, 1750)
     );
     console.debug('[annual_summary] avatar intro, count=' + n);
+  }
+
+  function renderTopBooks(index) {
+    var wrap = $('card-books');
+    if (!wrap) return;
+    var pool = (state.data && state.data.favorites && state.data.favorites.cover_pool) || [];
+    if (!pool.length) {
+      wrap.hidden = true;
+      return;
+    }
+    var n = pool.length;
+    var start = index % n;
+    var picks = [pool[start], n >= 2 ? pool[(start + 1) % n] : null, n >= 3 ? pool[(start + 2) % n] : null];
+    wrap.hidden = false;
+    [['top-book-center', picks[0]], ['top-book-left', picks[1]], ['top-book-right', picks[2]]].forEach(function (pair) {
+      var el = wrap.querySelector('.' + pair[0]);
+      var item = pair[1];
+      if (!el) return;
+      el.textContent = '';
+      if (!item) {
+        el.hidden = true;
+        return;
+      }
+      el.hidden = false;
+      el.textContent = String(item.title || '书').charAt(0);
+      if (item.cover_url) {
+        var img = document.createElement('img');
+        img.alt = '';
+        img.src = item.cover_url;
+        img.onerror = function () {
+          img.remove();
+        };
+        el.appendChild(img);
+      }
+    });
+    wrap.style.animation = 'none';
+    void wrap.offsetWidth;
+    wrap.style.animation = '';
+    console.debug('[annual_summary] top books chapter=' + index + ' start=' + start + ' pool=' + n);
+  }
+
+  function buildEndingCovers() {
+    var wrap = $('ending-covers');
+    if (!wrap) return;
+    wrap.textContent = '';
+    var covers = ((state.data.favorites || {}).cover_pool || []).slice(0, 12);
+    wrap.hidden = !covers.length;
+    if (!covers.length) return;
+    var n = covers.length;
+    covers.forEach(function (item, i) {
+      var offset = i - (n - 1) / 2;
+      var card = document.createElement('div');
+      card.className = 'ending-cover-card';
+      card.style.setProperty('--i', String(i));
+      card.style.setProperty('--tx', (offset * 40).toFixed(1) + 'px');
+      card.style.setProperty('--ty', (Math.abs(offset) * 8 - 5).toFixed(1) + 'px');
+      card.style.setProperty('--rot', (offset * 5).toFixed(1) + 'deg');
+      card.textContent = String(item.title || '书').charAt(0);
+      if (item.cover_url) {
+        var img = document.createElement('img');
+        img.alt = '';
+        img.src = item.cover_url;
+        img.onerror = function () {
+          img.remove();
+        };
+        card.appendChild(img);
+      }
+      wrap.appendChild(card);
+    });
+    console.debug('[annual_summary] ending covers, count=' + n);
   }
 
   function playCoverIntro(chapterEl) {
@@ -575,6 +648,7 @@
 
     if (targetEl) {
       animateCounts(targetEl);
+      renderTopBooks(index);
       if (index === 4 && canIntroAvatars()) playAvatarIntro(targetEl);
       if (index === 5 && canIntroCovers()) playCoverIntro(targetEl);
     }
@@ -616,6 +690,83 @@
     });
   }
 
+  function audioIsPlaying() {
+    return !!(bgmEl && !bgmEl.paused && !bgmEl.ended);
+  }
+
+  function updateAudioUI() {
+    if (!audioBtn) return;
+    var playing = audioIsPlaying();
+    audioBtn.classList.toggle('is-playing', playing);
+    audioBtn.classList.toggle('is-muted', !playing);
+    audioBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    audioBtn.setAttribute('aria-label', playing ? '暂停背景音乐' : '播放背景音乐');
+  }
+
+  function playAudio() {
+    if (!bgmEl) return;
+    bgmEl.volume = 0.55;
+    var promise;
+    try {
+      promise = bgmEl.play();
+    } catch (err) {
+      console.debug('[annual_summary] bgm play failed', err && err.name);
+      updateAudioUI();
+      return;
+    }
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch(function (err) {
+        console.debug('[annual_summary] bgm autoplay blocked', err && err.name);
+        updateAudioUI();
+      });
+    }
+    updateAudioUI();
+  }
+
+  function toggleAudio() {
+    if (!bgmEl) return;
+    if (bgmEl.paused) {
+      audioWanted = true;
+      playAudio();
+    } else {
+      audioWanted = false;
+      bgmEl.pause();
+      updateAudioUI();
+    }
+    console.debug('[annual_summary] bgm toggle playing=' + audioIsPlaying());
+  }
+
+  function bindAudio() {
+    if (!bgmEl || !audioBtn) return;
+    bgmEl.volume = 0.55;
+    bgmEl.loop = true;
+    audioBtn.addEventListener('click', toggleAudio);
+    bgmEl.addEventListener('play', updateAudioUI);
+    bgmEl.addEventListener('pause', updateAudioUI);
+    bgmEl.addEventListener('ended', function () {
+      if (!audioWanted) return;
+      bgmEl.currentTime = 0;
+      playAudio();
+      console.debug('[annual_summary] bgm ended, loop restart');
+    });
+    bgmEl.addEventListener('error', function () {
+      console.warn('[annual_summary] bgm load failed');
+      audioBtn.hidden = true;
+    });
+    updateAudioUI();
+    playAudio();
+    var onGesture = function (event) {
+      if (event && event.target && audioBtn.contains(event.target)) return;
+      if (audioWanted && bgmEl.paused) playAudio();
+      if (!audioWanted || !bgmEl.paused) {
+        window.removeEventListener('pointerdown', onGesture, true);
+        window.removeEventListener('keydown', onGesture, true);
+      }
+    };
+    window.addEventListener('pointerdown', onGesture, true);
+    window.addEventListener('keydown', onGesture, true);
+  }
+
   function bindEvents() {
     prevBtn.addEventListener('click', function () {
       showChapter(state.current - 1);
@@ -633,6 +784,7 @@
     window.addEventListener('keydown', function (event) {
       var tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (tag === 'button' && (event.key === ' ' || event.key === 'Enter')) return;
       if (!state.data) return;
       if (event.key === 'ArrowRight') {
         event.preventDefault();
@@ -799,6 +951,7 @@
   }
 
   buildDots();
+  bindAudio();
   bindEvents();
   loadSummary();
 })();

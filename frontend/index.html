@@ -34,8 +34,22 @@
 
     <header class="stage-head">
       <span class="brand">MyBooks · 年度小结</span>
-      <span class="counter" id="chapter-counter">01 / 07</span>
+      <div class="head-right">
+        <span class="counter" id="chapter-counter">01 / 07</span>
+        <button class="audio-btn" id="audio-btn" type="button" aria-label="播放背景音乐" aria-pressed="false">
+          <svg class="icon-volume" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9.5v5h3.2l4.3 3.4V6.1L7.2 9.5H4z" />
+            <path d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" />
+          </svg>
+          <svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9.5v5h3.2l4.3 3.4V6.1L7.2 9.5H4z" />
+            <path d="M15.5 9.5l5 5M20.5 9.5l-5 5" />
+          </svg>
+        </button>
+      </div>
     </header>
+
+    <audio id="bgm" src="assets/music/background.mp3" loop preload="auto"></audio>
 
     <div class="stickers" aria-hidden="true">
       <div class="sticker-slot s1" data-for="1"><img class="sticker-img" src="assets/stickers/s1-books-stack.webp" alt="藏书堆叠贴画"></div>
@@ -47,6 +61,11 @@
     </div>
 
     <main class="card-wrap">
+      <div class="card-books" id="card-books" aria-hidden="true" hidden>
+        <div class="top-book top-book-left"></div>
+        <div class="top-book top-book-center"></div>
+        <div class="top-book top-book-right"></div>
+      </div>
       <div class="card" id="card">
         <div class="state state-loading" id="state-loading">
           <span class="loading-dot"></span>
@@ -183,10 +202,7 @@
             <p class="eyebrow reveal">2026 · 年度小结</p>
             <h2 class="ending-title reveal">2026，读到这里</h2>
             <p class="ending-summary reveal" id="ending-summary"></p>
-            <div class="ending-badge reveal">
-              <span class="ending-badge-label">书库等级</span>
-              <span class="ending-badge-name" id="ending-level">—</span>
-            </div>
+            <div class="ending-covers reveal" id="ending-covers" aria-hidden="true"></div>
             <p class="ending-foot reveal" id="ending-foot"></p>
             <button class="btn-primary replay-btn reveal" id="replay-btn" type="button">再看一遍</button>
           </section>
