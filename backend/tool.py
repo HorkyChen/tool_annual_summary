@@ -7,7 +7,7 @@ import time
 
 from sqlalchemy import func
 
-from webserver import site_time
+from webserver import loader, site_time
 from webserver.handlers.base import BaseHandler, js, auth
 from webserver.models import BookShare, Item, Reader, Reading
 from webserver.toolbox.base_tool import BaseTool
@@ -34,9 +34,19 @@ def _avatar_url(avatar):
     value = (avatar or "").strip()
     if not value:
         return "/avatar/reader.svg"
+    if value.startswith("//"):
+        return "https:" + value
     if value.startswith("http://") or value.startswith("https://"):
+        value = value.replace("http://", "https://")
+        gravatar = "https://www.gravatar.com"
+        if value.startswith(gravatar):
+            service = (loader.get_settings().get("avatar_service") or "https://cravatar.cn").strip()
+            if service:
+                value = service.rstrip("/") + value[len(gravatar):]
         return value
-    return "/avatar/" + value.lstrip("/")
+    if value.startswith("/"):
+        return value
+    return "/avatar/" + value
 
 
 def _cover_url(book_id):
