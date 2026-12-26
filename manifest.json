@@ -9,7 +9,7 @@
   "entry_backend": "tool.AnnualSummary2026",
   "entry_frontend": "index.html",
   "page": "annual_summary_2026",
-  "repo_url": "https://github.com/PoxenStudio/skills_annual_summary",
+  "repo_url": "https://github.com/HorkyChen/tool_annual_summary.git",
   "locales": ["zh"],
   "default_locale": "zh",
   "api_routes": [
